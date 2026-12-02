@@ -227,7 +227,47 @@ def fd(x):
     return "0" if t in ("-0", "") else t
 
 
-def prelude(topo, b, e, scale, g):
+def notch_cut(b, su, e, s, dd):
+    """How far (mm) a seam notch, Ø s and dd deep, cut down from the outer edge of the face after the
+    body was hollowed to walls of sig(0.06 e), reaches past the wall into the void. 0: its side only
+    touches the void (the cylinder); less than 0: it stays in the wall. The void's top is w under the
+    face, so a notch no deeper than that never reaches it. Where the side is vertical (cylinder,
+    spline) or turns inward below the face (the half torus) the notch reaches s/2 - w past the wall.
+    A cone's and a sphere's side turn outward below the face, so the void widens under the notch and
+    the notch reaches furthest past the wall at its bottom (a sphere: at most at its equator)."""
+    w = pf(sig(0.06 * e))
+    if dd <= w:
+        return dd - w
+    if su == "cone":
+        (R1, _), (R2, H) = b["rims"]
+        k = (R1 - R2) / H
+        return s / 2.0 + k * dd - w * math.sqrt(1 + k * k)
+    if su == "sphere":
+        R, (Rt, kc) = b["rims"][0][0], b["rims"][2]
+        z = max(kc - dd, 0.0)
+        return math.sqrt((R - w) ** 2 - z * z) - (Rt - s / 2.0)
+    return s / 2.0 - w
+
+
+def seam_notch(b, su, e, hollowed):
+    """Diameter and depth of the "feature at a seam or pole" notch. On a body hollowed first, a notch
+    that would reach past the wall into the void by more than the tolerance is made to fit (#218):
+    narrower, to the largest two-figure diameter whose side at most touches the void, as on the
+    cylinder; or, where no width fits at its depth (the side turns outward too fast), half a wall
+    deep, so it is cut into the face's wall only."""
+    s, dd = sig(0.12 * e), 0.5 * min(b["H"], e)
+    if not hollowed or notch_cut(b, su, e, s, dd) <= float(TOL):
+        return s, dd
+    touch = s - 2 * notch_cut(b, su, e, s, dd)   # the diameter whose side just touches the void
+    if touch > 0:
+        m = 10.0 ** (math.floor(math.log10(touch)) - 1)
+        s2 = float("%.2g" % (math.floor(touch / m + 1e-9) * m))
+        if s2 > 0 and notch_cut(b, su, e, s2, dd) <= float(TOL):
+            return s2, dd
+    return s, sig(0.5 * pf(sig(0.06 * e)))
+
+
+def prelude(topo, b, e, scale, g, hollowed=False):
     """Setup step that creates the topology situation. Sizes from e.
 
     g is the gap in mm (Decimal, absolute): positive = clear of the contact,
@@ -288,6 +328,8 @@ def prelude(topo, b, e, scale, g):
                 "sphere": "the sphere's 0\u00b0 meridian seam (at +X)",
                 "torus": "the torus's 0\u00b0 meridian seam (at +X)",
                 "spline": "the point where the periodic spline closes (the +X point)"}[b["su"]]
+        s, dn = seam_notch(b, b["su"], e, hollowed)
+        dd = fmt(dn)
         y = fd(D(s) / 2 + g)
         if g == 0:
             tail = "so its side lies exactly on the seam."
@@ -802,7 +844,7 @@ def brief_for(row):
     g = GAPS.get(gp)
     obj = rng.choice(OBJECTS[su]) if rng.random() < 0.6 else ""
     head = ("Like a %s: model " % obj) if obj else "Model "
-    steps = [order_before(orr, b, e, op, to), prelude(to, b, e, sc, g), op_step(op, b, e, sc, to, g, orr == "after shell"),
+    steps = [order_before(orr, b, e, op, to), prelude(to, b, e, sc, g, orr == "after shell"), op_step(op, b, e, sc, to, g, orr == "after shell"),
              order_after(orr, b, e, op, to)]
     hit = False
     if to in FEATURE:

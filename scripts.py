@@ -257,7 +257,7 @@ def cyl(it, r, h, x, y, z_from, up, op, name=None, body_name=None):
 
 
 # ------------------------------------------------------------------ the steps
-def prelude(it, to, su, sc, fr, e, g):
+def prelude(it, to, su, sc, fr, e, g, hollowed=False):
     """gen.prelude: the topology situation, at the gap g (a Decimal, mm; None without a contact)."""
     if to == "clean":
         return
@@ -301,6 +301,10 @@ def prelude(it, to, su, sc, fr, e, g):
         # the hole breaks out (g < 0): the loop runs round its inner side
         split_loop(fr, [[cx + x - S / 2, cy, fz]] if g < 0 else [], plus_x=True)
     elif to == "feature at a seam or pole":
+        # gen.seam_notch (#218): after a hollow, the notch is made to stay inside the wall
+        if hollowed:
+            s, dn = gen.seam_notch(gen.body(su, sc, False, None), su, e, True)
+            S, dd = f3(s), f3(dn)
         y = F(gen.fd(gen.D(s) / 2 + g))
         if fr.get("spline"):
             # centred on the curve y along it from the seam (the +X point); the loop runs round its inner side
@@ -567,7 +571,7 @@ def script_for(item):
         it.add("solid.shell", faces=[], thickness=f3(gen.sig(0.06 * e)), body=PART)
     elif orr == "after pattern":
         pattern_holes(it, fr, e)
-    prelude(it, to, su, sc, fr, e, g)
+    prelude(it, to, su, sc, fr, e, g, orr == "after shell")
     op_step(it, op, su, sc, fr, e, to, orr == "after shell")
     if orr == "before fillet":
         fillet_loop(it, fr, f3(gen.fillet_r(op, "last", e)), to)
